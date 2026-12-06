@@ -604,6 +604,9 @@ class _OnboardingAssessmentInProgressState
                           backgroundColor: Colors.transparent,
                           shadowColor: Colors.transparent,
                           disabledBackgroundColor: Colors.grey.shade300,
+                          // Reduced horizontal padding fixes the
+                          // "RIGHT OVERFLOWED BY 1.5 PIXELS" error.
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -611,14 +614,22 @@ class _OnboardingAssessmentInProgressState
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              _currentIndex == _questions.length - 1
-                                  ? 'View Evaluation Report'
-                                  : 'Next Question',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
+                            Flexible(
+                              child: FittedBox(
+                                // Shrinks text only on very narrow screens or
+                                // large system font sizes; otherwise no change.
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  _currentIndex == _questions.length - 1
+                                      ? 'View Evaluation Report'
+                                      : 'Next Question',
+                                  maxLines: 1,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
