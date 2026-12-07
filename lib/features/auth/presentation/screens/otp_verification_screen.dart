@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 import '../../../../state/locale_controller.dart';
@@ -87,6 +88,16 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       if (user == null) {
         throw const AuthException('Verification failed. Invalid OTP code.');
       }
+
+      // TEMPORARY: Get Supabase access token for local API testing
+      final accessToken = response.session?.accessToken ??
+          _supabase.auth.currentSession?.accessToken;
+
+      if (accessToken == null) {
+        throw const AuthException('Access token not found.');
+      }
+
+      debugPrint('SUPABASE ACCESS TOKEN: $accessToken');
 
       // Upsert profile in Supabase
       try {

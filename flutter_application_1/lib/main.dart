@@ -1,5 +1,7 @@
+
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'services/course_player_screen.dart';
 
 void main() {
   runApp(const EduVerseAIApp());
@@ -36,20 +38,15 @@ class _SplashScreenState extends State<SplashScreen> {
   void initState() {
     super.initState();
 
-    // Simulates the loading progress on the splash screen
-    Timer.periodic(const Duration(milliseconds: 40), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
+    Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
 
-      setState(() {
-        progress += 0.002;
-
-        if (progress >= 1.0) {
-          progress = 0.62;
-        }
-      });
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const CoursePlayerScreen(),
+        ),
+      );
     });
   }
 
@@ -134,7 +131,8 @@ class _SplashScreenState extends State<SplashScreen> {
                       color: const Color(0xFFF7FBFF),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF48C8F2).withValues(alpha: 0.55),
+                          color: const Color(0xFF48C8F2)
+                              .withValues(alpha: 0.55),
                           blurRadius: 35,
                           spreadRadius: 10,
                         ),
@@ -220,7 +218,8 @@ class _SplashScreenState extends State<SplashScreen> {
                       value: progress,
                       minHeight: 7,
                       backgroundColor: const Color(0xFFEAF1F5),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
+                      valueColor:
+                          const AlwaysStoppedAnimation<Color>(
                         Color(0xFF45BDEB),
                       ),
                     ),
