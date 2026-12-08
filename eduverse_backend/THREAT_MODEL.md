@@ -1,4 +1,4 @@
-# EduVerse AI — Security Threat Model & Verification Matrix
+# EduVerse AI â€” Security Threat Model & Verification Matrix
 Standards Baseline: OWASP ASVS 5.0 and OWASP API Security Top 10
 
 ## 1. Threat Modeling Overview
