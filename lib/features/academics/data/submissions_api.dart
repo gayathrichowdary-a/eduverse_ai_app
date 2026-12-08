@@ -1,8 +1,47 @@
 
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SubmissionsApi {
+  static const String _baseUrl = 'http://localhost:8080/api/v1';
+
   final SupabaseClient _supabase = Supabase.instance.client;
+
+  Future<Map<String, String>> _headers() async {
+    final session = _supabase.auth.currentSession;
+    final token = session?.accessToken;
+
+    if (token == null || token.isEmpty) {
+      throw Exception('Please log in before accessing submissions.');
+    }
+
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
+  dynamic _decodeResponse(http.Response response) {
+    final body = jsonDecode(response.body);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        body is Map ? body['error'] ?? 'Request failed' : 'Request failed',
+      );
+    }
+
+    return body;
+  }
+
+  Map<String, dynamic> _getDataMap(dynamic response) {
+    return Map<String, dynamic>.from(response['data']);
+  }
+
+  List<Map<String, dynamic>> _getDataList(dynamic response) {
+    return List<Map<String, dynamic>>.from(response['data']);
+  }
 
   // 1. Submit an assignment
   Future<Map<String, dynamic>> createSubmission({
@@ -13,62 +52,56 @@ class SubmissionsApi {
   }) async {
     if ((content == null || content.trim().isEmpty) &&
         (fileUrl == null || fileUrl.trim().isEmpty)) {
-      throw ArgumentError(
-        'Provide assignment content or a file URL.',
-      );
+      throw ArgumentError('Provide assignment content or a file URL.');
     }
 
-    final response = await _supabase
-        .from('submissions')
-        .insert({
-          'assignment_id': assignmentId,
-          'student_id': studentId,
-          'content': content,
-          'file_url': fileUrl,
-        })
-        .select()
-        .single();
+    final response = await http.post(
+      Uri.parse('$_baseUrl/submissions'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'assignment_id': assignmentId,
+        'content': content,
+        'file_url': fileUrl,
+      }),
+    );
 
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 2. Get all submissions for an assignment
   Future<List<Map<String, dynamic>>> getAssignmentSubmissions(
     String assignmentId,
   ) async {
-    final response = await _supabase
-        .from('submissions')
-        .select()
-        .eq('assignment_id', assignmentId)
-        .order('submitted_at', ascending: false);
+    final response = await http.get(
+      Uri.parse('$_baseUrl/submissions/assignment/$assignmentId'),
+      headers: await _headers(),
+    );
 
-    return List<Map<String, dynamic>>.from(response);
+    return _getDataList(_decodeResponse(response));
   }
 
   // 3. Get all submissions by a student
   Future<List<Map<String, dynamic>>> getStudentSubmissions(
     String studentId,
   ) async {
-    final response = await _supabase
-        .from('submissions')
-        .select()
-        .eq('student_id', studentId)
-        .order('submitted_at', ascending: false);
+    final response = await http.get(
+      Uri.parse('$_baseUrl/submissions/student/$studentId'),
+      headers: await _headers(),
+    );
 
-    return List<Map<String, dynamic>>.from(response);
+    return _getDataList(_decodeResponse(response));
   }
 
   // 4. Get a submission by ID
   Future<Map<String, dynamic>> getSubmissionById(
     String submissionId,
   ) async {
-    final response = await _supabase
-        .from('submissions')
-        .select()
-        .eq('id', submissionId)
-        .single();
+    final response = await http.get(
+      Uri.parse('$_baseUrl/submissions/$submissionId'),
+      headers: await _headers(),
+    );
 
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 5. Update submission content or file
@@ -88,19 +121,17 @@ class SubmissionsApi {
     }
 
     if (updates.isEmpty) {
-      throw ArgumentError(
-        'Provide at least one field to update.',
-      );
+      throw ArgumentError('Provide at least one field to update.');
     }
 
-    final response = await _supabase
-        .from('submissions')
-        .update(updates)
-        .eq('id', submissionId)
-        .select()
-        .single();
+    final response = await http.put(
+      Uri.parse('$_baseUrl/submissions/$submissionId'),
+      headers: await _headers(),
+      body: jsonEncode(updates),
+    );
 
-    return response;
+    // Backend returns a success message, not the updated submission.
+    return Map<String, dynamic>.from(_decodeResponse(response));
   }
 
   // 6. Grade a student's submission
@@ -113,46 +144,26 @@ class SubmissionsApi {
       throw ArgumentError('Score cannot be negative.');
     }
 
-    // Get the assignment's maximum score
-    final submission = await _supabase
-        .from('submissions')
-        .select('assignment_id')
-        .eq('id', submissionId)
-        .single();
+    final response = await http.put(
+      Uri.parse('$_baseUrl/submissions/$submissionId/grade'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'score': score,
+        'feedback': feedback,
+      }),
+    );
 
-    final assignment = await _supabase
-        .from('assignments')
-        .select('max_score')
-        .eq('id', submission['assignment_id'])
-        .single();
-
-    final int maxScore = assignment['max_score'] as int;
-
-    if (score > maxScore) {
-      throw ArgumentError(
-        'Score cannot exceed the maximum score of $maxScore.',
-      );
-    }
-
-    final response = await _supabase
-        .from('submissions')
-        .update({
-          'score': score,
-          'feedback': feedback,
-          'graded_at': DateTime.now().toUtc().toIso8601String(),
-        })
-        .eq('id', submissionId)
-        .select()
-        .single();
-
-    return response;
+    // Backend returns a success message, not the graded submission.
+    return Map<String, dynamic>.from(_decodeResponse(response));
   }
 
   // 7. Delete a submission
   Future<void> deleteSubmission(String submissionId) async {
-    await _supabase
-        .from('submissions')
-        .delete()
-        .eq('id', submissionId);
+    final response = await http.delete(
+      Uri.parse('$_baseUrl/submissions/$submissionId'),
+      headers: await _headers(),
+    );
+
+    _decodeResponse(response);
   }
 }

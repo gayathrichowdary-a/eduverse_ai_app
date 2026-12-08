@@ -1,35 +1,88 @@
 
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ProgressApi {
+  static const String _baseUrl = 'http://localhost:8080/api/v1';
+
   final SupabaseClient _supabase = Supabase.instance.client;
+
+  Future<Map<String, String>> _headers() async {
+    final session = _supabase.auth.currentSession;
+    final token = session?.accessToken;
+
+    if (token == null || token.isEmpty) {
+      throw Exception('Please log in before accessing progress.');
+    }
+
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
+  dynamic _decodeResponse(http.Response response) {
+    final body = jsonDecode(response.body);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        body is Map ? body['error'] ?? 'Request failed' : 'Request failed',
+      );
+    }
+
+    return body;
+  }
+
+  Map<String, dynamic> _getDataMap(dynamic response) {
+    return Map<String, dynamic>.from(response);
+  }
+
+  List<Map<String, dynamic>> _getDataList(dynamic response) {
+    return List<Map<String, dynamic>>.from(response);
+  }
 
   // 1. Get student progress for a course
   Future<Map<String, dynamic>?> getStudentProgress({
     required String studentId,
     required String courseId,
   }) async {
-    final response = await _supabase
-        .from('results_progress')
-        .select()
-        .eq('student_id', studentId)
-        .eq('course_id', courseId)
-        .maybeSingle();
+    final uri = Uri.parse(
+      '$_baseUrl/progress/course/$courseId',
+    ).replace(
+      queryParameters: {'student_id': studentId},
+    );
 
-    return response;
+    final response = await http.get(
+      uri,
+      headers: await _headers(),
+    );
+
+    // Backend returns 404 when no progress record exists.
+    if (response.statusCode == 404) {
+      return null;
+    }
+
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 2. Get progress across all courses for a student
   Future<List<Map<String, dynamic>>> getAllStudentProgress(
     String studentId,
   ) async {
-    final response = await _supabase
-        .from('results_progress')
-        .select()
-        .eq('student_id', studentId)
-        .order('updated_at', ascending: false);
+    final uri = Uri.parse(
+      '$_baseUrl/progress/student',
+    ).replace(
+      queryParameters: {'student_id': studentId},
+    );
 
-    return List<Map<String, dynamic>>.from(response);
+    final response = await http.get(
+      uri,
+      headers: await _headers(),
+    );
+
+    return _getDataList(_decodeResponse(response));
   }
 
   // 3. Create initial progress record
@@ -44,19 +97,17 @@ class ProgressApi {
       );
     }
 
-    final response = await _supabase
-        .from('results_progress')
-        .insert({
-          'student_id': studentId,
-          'course_id': courseId,
-          'total_lessons': totalLessons,
-          'completed_lessons': 0,
-          'progress_percentage': 0,
-        })
-        .select()
-        .single();
+    final response = await http.post(
+      Uri.parse('$_baseUrl/progress/'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'student_id': studentId,
+        'course_id': courseId,
+        'total_lessons': totalLessons,
+      }),
+    );
 
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 4. Update lesson progress
@@ -74,37 +125,25 @@ class ProgressApi {
       );
     }
 
-    final double percentage = totalLessons == 0
-        ? 0.0
-        : (completedLessons / totalLessons) * 100;
+    final uri = Uri.parse(
+      '$_baseUrl/progress/course/$courseId',
+    ).replace(
+      queryParameters: {'student_id': studentId},
+    );
 
-    final String now =
-        DateTime.now().toUtc().toIso8601String();
+    final response = await http.put(
+      uri,
+      headers: await _headers(),
+      body: jsonEncode({
+        'completed_lessons': completedLessons,
+        'total_lessons': totalLessons,
+      }),
+    );
 
-    final response = await _supabase
-        .from('results_progress')
-        .update({
-          'completed_lessons': completedLessons,
-          'total_lessons': totalLessons,
-          'progress_percentage': percentage,
-          'last_accessed_at': now,
-          'completed_at':
-              completedLessons == totalLessons &&
-                      totalLessons > 0
-                  ? now
-                  : null,
-          'updated_at': now,
-        })
-        .eq('student_id', studentId)
-        .eq('course_id', courseId)
-        .select()
-        .single();
-
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 5. Save student quiz result
-  // Stores the latest score for the course.
   Future<Map<String, dynamic>> saveQuizResult({
     required String studentId,
     required String courseId,
@@ -116,22 +155,17 @@ class ProgressApi {
       );
     }
 
-    final String now =
-        DateTime.now().toUtc().toIso8601String();
+    final response = await http.post(
+      Uri.parse('$_baseUrl/progress/result'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'student_id': studentId,
+        'course_id': courseId,
+        'score': score,
+      }),
+    );
 
-    final response = await _supabase
-        .from('results_progress')
-        .update({
-          'score': score,
-          'last_accessed_at': now,
-          'updated_at': now,
-        })
-        .eq('student_id', studentId)
-        .eq('course_id', courseId)
-        .select()
-        .single();
-
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 6. Get student results for a course
@@ -139,17 +173,22 @@ class ProgressApi {
     required String studentId,
     required String courseId,
   }) async {
-    final response = await _supabase
-        .from('results_progress')
-        .select(
-          'id, student_id, course_id, score, '
-          'progress_percentage, completed_lessons, '
-          'total_lessons, completed_at',
-        )
-        .eq('student_id', studentId)
-        .eq('course_id', courseId)
-        .maybeSingle();
+    final uri = Uri.parse(
+      '$_baseUrl/progress/result/$courseId',
+    ).replace(
+      queryParameters: {'student_id': studentId},
+    );
 
-    return response;
+    final response = await http.get(
+      uri,
+      headers: await _headers(),
+    );
+
+    // Backend returns 404 when no result exists.
+    if (response.statusCode == 404) {
+      return null;
+    }
+
+    return _getDataMap(_decodeResponse(response));
   }
 }

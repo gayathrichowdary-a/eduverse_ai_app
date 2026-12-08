@@ -41,6 +41,120 @@ func RegisterRoutes(r *gin.Engine) {
 		courses.GET("", controllers.ListCourses)
 		courses.POST("", middleware.RequireRoles("teacher", "admin"), controllers.CreateCourse)
 	}
+	// Assignment APIs
+	assignments := api.Group("/assignments")
+	assignments.Use(middleware.AuthRequired())
+	{
+		assignments.GET("", middleware.RequireRoles("student", "teacher", "admin"), controllers.GetAssignments)
+		assignments.GET("/:id", middleware.RequireRoles("student", "teacher", "admin"), controllers.GetAssignmentByID)
+
+		assignments.POST("", middleware.RequireRoles("teacher", "admin"), controllers.CreateAssignment)
+		assignments.PUT("/:id", middleware.RequireRoles("teacher", "admin"), controllers.UpdateAssignment)
+		assignments.DELETE("/:id", middleware.RequireRoles("teacher", "admin"), controllers.DeleteAssignment)
+
+		assignments.GET("/instructor/:instructor_id", middleware.RequireRoles("teacher", "admin"), controllers.GetInstructorAssignments)
+	}
+
+	// Submission APIs
+	submissions := api.Group("/submissions")
+	submissions.Use(middleware.AuthRequired())
+	{
+		submissions.POST("", middleware.RequireRoles("student"), controllers.CreateSubmission)
+
+		submissions.GET("/assignment/:assignment_id",
+			middleware.RequireRoles("teacher", "admin"),
+			controllers.GetSubmissionsByAssignment)
+
+		submissions.GET("/student/:student_id",
+			middleware.RequireRoles("student", "admin"),
+			controllers.GetSubmissionsByStudent)
+
+		submissions.GET("/:id",
+			middleware.RequireRoles("student", "teacher", "admin"),
+			controllers.GetSubmissionByID)
+
+		submissions.PUT("/:id",
+			middleware.RequireRoles("student"),
+			controllers.UpdateSubmission)
+
+		submissions.PUT("/:id/grade",
+			middleware.RequireRoles("teacher", "admin"),
+			controllers.GradeSubmission)
+
+		submissions.DELETE("/:id",
+			middleware.RequireRoles("student", "teacher", "admin"),
+			controllers.DeleteSubmission)
+	}
+
+	// Quiz APIs
+	quizzes := api.Group("/quizzes")
+	quizzes.Use(middleware.AuthRequired())
+	{
+		// Student routes - correct answers are hidden
+		quizzes.GET("/course/:course_id/questions",
+			middleware.RequireRoles("student"),
+			controllers.GetStudentQuizQuestions)
+
+		quizzes.GET("/questions/:id",
+			middleware.RequireRoles("student"),
+			controllers.GetStudentQuizQuestionByID)
+
+		// Teacher routes - correct answers are included
+		quizzes.GET("/course/:course_id/teacher",
+			middleware.RequireRoles("teacher", "admin"),
+			controllers.GetTeacherQuizQuestions)
+
+		quizzes.GET("/questions/:id/teacher",
+			middleware.RequireRoles("teacher", "admin"),
+			controllers.GetTeacherQuizQuestionByID)
+
+		quizzes.POST("/questions",
+			middleware.RequireRoles("teacher", "admin"),
+			controllers.CreateQuizQuestion)
+
+		quizzes.PUT("/questions/:id",
+			middleware.RequireRoles("teacher", "admin"),
+			controllers.UpdateQuizQuestion)
+
+		quizzes.DELETE("/questions/:id",
+			middleware.RequireRoles("teacher", "admin"),
+			controllers.DeleteQuizQuestion)
+	}
+
+	// Progress and Results APIs
+	progress := api.Group("/progress")
+	progress.Use(middleware.AuthRequired())
+	{
+		// Get progress for a course
+		progress.GET("/course/:course_id",
+			middleware.RequireRoles("student", "admin"),
+			controllers.GetCourseProgress)
+
+		// Get all progress for a student
+		progress.GET("/student",
+			middleware.RequireRoles("student", "admin"),
+			controllers.GetStudentProgress)
+
+		// Create initial course progress
+		progress.POST("/",
+			middleware.RequireRoles("student", "admin"),
+			controllers.CreateCourseProgress)
+
+		// Update course progress
+		progress.PUT("/course/:course_id",
+			middleware.RequireRoles("student", "admin"),
+			controllers.UpdateCourseProgress)
+
+		// Save quiz result
+		progress.POST("/result",
+			middleware.RequireRoles("student", "admin"),
+			controllers.SaveQuizResult)
+
+		// Get quiz result for a course
+		progress.GET("/result/:course_id",
+			middleware.RequireRoles("student", "admin"),
+			controllers.GetStudentResult)
+	}
 
 	// User Management APIs
 	users := api.Group("/users")
@@ -57,6 +171,7 @@ func RegisterRoutes(r *gin.Engine) {
 			adminUsers.GET("", controllers.ListUsers)
 			adminUsers.GET("/role/:role", controllers.ListUsersByRole)
 			adminUsers.PATCH("/:id/status", controllers.SetUserStatus)
+			adminUsers.PATCH("/:id/role", controllers.SetUserRole)
 		}
 	}
 

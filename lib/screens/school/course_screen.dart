@@ -1,5 +1,7 @@
+
 import 'package:flutter/material.dart';
 import 'course_detail_screen.dart';
+import '../../features/academics/data/courses_api.dart';
 
 class CourseListScreen extends StatefulWidget {
   const CourseListScreen({super.key});
@@ -9,60 +11,169 @@ class CourseListScreen extends StatefulWidget {
 }
 
 class _CourseListScreenState extends State<CourseListScreen> {
+  final CoursesApi _coursesApi = CoursesApi();
+
+  List<Map<String, dynamic>> courses = [];
+  bool isLoading = true;
+  bool isCreating = false;
+  String? errorMessage;
+
   static const Color navy = Color(0xFF0B2F63);
 
-  // 1. THIS IS YOUR LIST (Now it can be changed)
-  final List<Map<String, String>> courses = [
-    {"name": "Advanced Physics", "id": "PH-01", "students": "45 Students"},
-    {"name": "Calculus II", "id": "MA-05", "students": "32 Students"},
-  ];
-
-  // 2. CONTROLLERS TO GRAB TEXT FROM THE POPUP
   final TextEditingController nameController = TextEditingController();
-  final TextEditingController idController = TextEditingController();
+  final TextEditingController descriptionController =
+      TextEditingController();
 
-  // 3. FUNCTION TO SHOW THE "ADD" POPUP
+  @override
+  void initState() {
+    super.initState();
+    loadCourses();
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    descriptionController.dispose();
+    super.dispose();
+  }
+
+  // Fetch courses from the Go backend.
+  Future<void> loadCourses() async {
+    setState(() {
+      isLoading = true;
+      errorMessage = null;
+    });
+
+    try {
+      final result = await _coursesApi.getCourses();
+
+      if (!mounted) return;
+
+      setState(() {
+        courses = result;
+        isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoading = false;
+        errorMessage = e.toString();
+      });
+    }
+  }
+
+  // Show the Add Course dialog.
   void _showAddCourseDialog() {
+    nameController.clear();
+    descriptionController.clear();
+
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text("Add New Course", style: TextStyle(color: navy, fontWeight: FontWeight.bold)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Text(
+            "Add New Course",
+            style: TextStyle(
+              color: navy,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(labelText: "Course Name", hintText: "e.g. Biology"),
+                decoration: const InputDecoration(
+                  labelText: "Course Name",
+                  hintText: "e.g. Biology",
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
-                controller: idController,
-                decoration: const InputDecoration(labelText: "Course ID", hintText: "e.g. BIO-10"),
+                controller: descriptionController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: "Description",
+                  hintText: "Enter course description",
+                ),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: navy),
+            TextButton(
               onPressed: () {
-                if (nameController.text.isNotEmpty && idController.text.isNotEmpty) {
-                  // 4. ADD THE NEW DATA TO THE LIST
-                  setState(() {
-                    courses.add({
-                      "name": nameController.text,
-                      "id": idController.text,
-                      "students": "0 Students", // New course starts with 0
-                    });
-                  });
-                  nameController.clear();
-                  idController.clear();
-                  Navigator.pop(context);
-                }
+                Navigator.pop(dialogContext);
               },
-              child: const Text("Add Course", style: TextStyle(color: Colors.white)),
+              child: const Text("Cancel"),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: navy,
+              ),
+              onPressed: isCreating
+                  ? null
+                  : () async {
+                      final title = nameController.text.trim();
+
+                      if (title.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text("Please enter a course name."),
+                          ),
+                        );
+                        return;
+                      }
+
+                      setState(() {
+                        isCreating = true;
+                      });
+
+                      try {
+                        await _coursesApi.createCourse(
+                          title: title,
+                          description: descriptionController.text.trim(),
+                        );
+
+                        if (!mounted) return;
+
+                        Navigator.pop(dialogContext);
+
+                        nameController.clear();
+                        descriptionController.clear();
+
+                        await loadCourses();
+
+                        if (!mounted) return;
+
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text("Course created successfully!"),
+                          ),
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text("Unable to create course: $e"),
+                          ),
+                        );
+                      } finally {
+                        if (mounted) {
+                          setState(() {
+                            isCreating = false;
+                          });
+                        }
+                      }
+                    },
+              child: const Text(
+                "Add Course",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         );
@@ -79,15 +190,122 @@ class _CourseListScreenState extends State<CourseListScreen> {
         elevation: 3,
         shadowColor: const Color(0x1A0B2F63),
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: Radius.circular(22))),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            bottom: Radius.circular(22),
+          ),
+        ),
         iconTheme: const IconThemeData(color: navy),
-        titleTextStyle: const TextStyle(color: navy, fontSize: 20, fontWeight: FontWeight.w800),
+        titleTextStyle: const TextStyle(
+          color: navy,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+        ),
         title: const Text("Courses"),
+        actions: [
+          IconButton(
+            onPressed: isLoading ? null : loadCourses,
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: "Refresh courses",
+          ),
+        ],
       ),
-      body: ListView.builder(
+      body: _buildBody(),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: navy,
+        onPressed: _showAddCourseDialog,
+        child: const Icon(Icons.add, color: Colors.white),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: navy),
+      );
+    }
+
+    if (errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: Colors.red,
+                size: 45,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                "Unable to load courses",
+                style: TextStyle(
+                  color: navy,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                errorMessage!,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: loadCourses,
+                child: const Text("Try Again"),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (courses.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.menu_book_rounded,
+              color: navy,
+              size: 55,
+            ),
+            SizedBox(height: 12),
+            Text(
+              "No courses available",
+              style: TextStyle(
+                color: navy,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            SizedBox(height: 6),
+            Text("Add a course to get started."),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: loadCourses,
+      child: ListView.builder(
         padding: const EdgeInsets.all(16),
         itemCount: courses.length,
         itemBuilder: (context, index) {
+          final course = courses[index];
+
+          final String courseName =
+              course['title']?.toString() ?? 'Untitled Course';
+
+          final String courseId =
+              course['id']?.toString() ?? '';
+
+          final String description =
+              course['description']?.toString() ?? '';
+
           return Card(
             margin: const EdgeInsets.only(bottom: 12),
             color: Colors.white,
@@ -96,25 +314,44 @@ class _CourseListScreenState extends State<CourseListScreen> {
             surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
-              side: const BorderSide(color: Color(0xFFE6E2F7), width: 1.2),
+              side: const BorderSide(
+                color: Color(0xFFE6E2F7),
+                width: 1.2,
+              ),
             ),
             child: ListTile(
               leading: Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: const Color(0xFFF12C68), borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.layers_rounded, color: Colors.white),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF12C68),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.layers_rounded,
+                  color: Colors.white,
+                ),
               ),
-              title: Text(courses[index]['name']!, style: const TextStyle(fontWeight: FontWeight.bold, color: navy)),
-              subtitle: Text("${courses[index]['id']} • ${courses[index]['students']}"),
+              title: Text(
+                courseName,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: navy,
+                ),
+              ),
+              subtitle: Text(
+                description.isNotEmpty
+                    ? description
+                    : "Course ID: $courseId",
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => CourseDetailScreen(
-                      courseName: courses[index]['name']!,
-                      courseCode: courses[index]['id']!,
-                      studentsText: courses[index]['students']!,
+                      courseName: courseName,
+                      courseCode: courseId,
+                      studentsText: "Students",
                     ),
                   ),
                 );
@@ -122,12 +359,6 @@ class _CourseListScreenState extends State<CourseListScreen> {
             ),
           );
         },
-      ),
-      // 5. THE PLUS BUTTON
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: navy,
-        onPressed: _showAddCourseDialog,
-        child: const Icon(Icons.add, color: Colors.white),
       ),
     );
   }

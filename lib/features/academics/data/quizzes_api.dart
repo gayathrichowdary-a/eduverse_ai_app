@@ -1,69 +1,94 @@
 
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class QuizzesApi {
+  static const String _baseUrl = 'http://localhost:8080/api/v1';
+
   final SupabaseClient _supabase = Supabase.instance.client;
 
-  // 1. Get quiz questions for students
-  // Correct answers are not included.
+  Future<Map<String, String>> _headers() async {
+    final session = _supabase.auth.currentSession;
+    final token = session?.accessToken;
+
+    if (token == null || token.isEmpty) {
+      throw Exception('Please log in before accessing quizzes.');
+    }
+
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
+  dynamic _decodeResponse(http.Response response) {
+    final body = jsonDecode(response.body);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        body is Map ? body['error'] ?? 'Request failed' : 'Request failed',
+      );
+    }
+
+    return body;
+  }
+
+  Map<String, dynamic> _getDataMap(dynamic response) {
+    return Map<String, dynamic>.from(response['data']);
+  }
+
+  List<Map<String, dynamic>> _getDataList(dynamic response) {
+    return List<Map<String, dynamic>>.from(response['data']);
+  }
+
+  // 1. Get quiz questions for students (without correct answers)
   Future<List<Map<String, dynamic>>> getStudentQuizQuestions(
     String courseId,
   ) async {
-    final response = await _supabase
-        .from('quizzes_questions')
-        .select(
-          'id, course_id, question, option_a, option_b, '
-          'option_c, option_d, marks, question_order, created_at',
-        )
-        .eq('course_id', courseId)
-        .order('question_order');
+    final response = await http.get(
+      Uri.parse('$_baseUrl/quizzes/course/$courseId/questions'),
+      headers: await _headers(),
+    );
 
-    return List<Map<String, dynamic>>.from(response);
+    return _getDataList(_decodeResponse(response));
   }
 
-  // 2. Get quiz questions for teachers
-  // Includes correct answers.
+  // 2. Get quiz questions for teachers (includes correct answers)
   Future<List<Map<String, dynamic>>> getTeacherQuizQuestions(
     String courseId,
   ) async {
-    final response = await _supabase
-        .from('quizzes_questions')
-        .select()
-        .eq('course_id', courseId)
-        .order('question_order');
+    final response = await http.get(
+      Uri.parse('$_baseUrl/quizzes/course/$courseId/teacher'),
+      headers: await _headers(),
+    );
 
-    return List<Map<String, dynamic>>.from(response);
+    return _getDataList(_decodeResponse(response));
   }
 
   // 3. Get a single question for a student
-  // Does not expose the correct answer.
   Future<Map<String, dynamic>> getStudentQuestionById(
     String questionId,
   ) async {
-    final response = await _supabase
-        .from('quizzes_questions')
-        .select(
-          'id, course_id, question, option_a, option_b, '
-          'option_c, option_d, marks, question_order, created_at',
-        )
-        .eq('id', questionId)
-        .single();
+    final response = await http.get(
+      Uri.parse('$_baseUrl/quizzes/questions/$questionId'),
+      headers: await _headers(),
+    );
 
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 4. Get a single question for a teacher
-  // Includes the correct answer.
   Future<Map<String, dynamic>> getTeacherQuestionById(
     String questionId,
   ) async {
-    final response = await _supabase
-        .from('quizzes_questions')
-        .select()
-        .eq('id', questionId)
-        .single();
+    final response = await http.get(
+      Uri.parse('$_baseUrl/quizzes/questions/$questionId/teacher'),
+      headers: await _headers(),
+    );
 
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 5. Add a new quiz question
@@ -102,23 +127,23 @@ class QuizzesApi {
       );
     }
 
-    final response = await _supabase
-        .from('quizzes_questions')
-        .insert({
-          'course_id': courseId,
-          'question': question.trim(),
-          'option_a': optionA.trim(),
-          'option_b': optionB.trim(),
-          'option_c': optionC.trim(),
-          'option_d': optionD.trim(),
-          'correct_option': normalizedOption,
-          'marks': marks,
-          'question_order': questionOrder,
-        })
-        .select()
-        .single();
+    final response = await http.post(
+      Uri.parse('$_baseUrl/quizzes/questions'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'course_id': courseId,
+        'question': question.trim(),
+        'option_a': optionA.trim(),
+        'option_b': optionB.trim(),
+        'option_c': optionC.trim(),
+        'option_d': optionD.trim(),
+        'correct_option': normalizedOption,
+        'marks': marks,
+        'question_order': questionOrder,
+      }),
+    );
 
-    return response;
+    return _getDataMap(_decodeResponse(response));
   }
 
   // 6. Update an existing quiz question
@@ -204,21 +229,23 @@ class QuizzesApi {
       );
     }
 
-    final response = await _supabase
-        .from('quizzes_questions')
-        .update(updates)
-        .eq('id', questionId)
-        .select()
-        .single();
+    final response = await http.put(
+      Uri.parse('$_baseUrl/quizzes/questions/$questionId'),
+      headers: await _headers(),
+      body: jsonEncode(updates),
+    );
 
-    return response;
+    // Backend returns a success message, not the updated question.
+    return Map<String, dynamic>.from(_decodeResponse(response));
   }
 
   // 7. Delete a quiz question
   Future<void> deleteQuestion(String questionId) async {
-    await _supabase
-        .from('quizzes_questions')
-        .delete()
-        .eq('id', questionId);
+    final response = await http.delete(
+      Uri.parse('$_baseUrl/quizzes/questions/$questionId'),
+      headers: await _headers(),
+    );
+
+    _decodeResponse(response);
   }
 }

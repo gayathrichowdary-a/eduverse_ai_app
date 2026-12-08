@@ -14,15 +14,56 @@ import (
 // GET /api/v1/courses
 func ListCourses(c *gin.Context) {
 	if config.DB == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database connection is unavailable"})
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Database connection is unavailable",
+		})
+		return
+	}
+
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Authentication required",
+		})
+		return
+	}
+
+	roleValue, exists := c.Get("user_role")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "User role not found",
+		})
+		return
+	}
+
+	role, ok := roleValue.(string)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Invalid user role",
+		})
 		return
 	}
 
 	var courses []models.Course
+	query := config.DB.WithContext(c.Request.Context())
 
-	result := config.DB.WithContext(c.Request.Context()).Find(&courses)
+	switch role {
+	case "teacher":
+		query = query.Where("instructor_id = ?", userID)
+	case "admin":
+		// Admin can view all courses.
+	default:
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "You are not allowed to view this course list",
+		})
+		return
+	}
+
+	result := query.Find(&courses)
 	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Unable to retrieve courses"})
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Unable to retrieve courses",
+		})
 		return
 	}
 

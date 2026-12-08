@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 func GetMyProfile(c *gin.Context) {
@@ -89,15 +88,22 @@ func ListUsers(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"users": users, "limit": limit, "offset": offset})
+	c.JSON(http.StatusOK, gin.H{
+		"users":  users,
+		"limit":  limit,
+		"offset": offset,
+	})
 }
 
 func ListUsersByRole(c *gin.Context) {
 	role := strings.ToLower(strings.TrimSpace(c.Param("role")))
 
 	allowed := map[string]bool{
-		"student": true, "teacher": true,
-		"parent": true, "school": true, "admin": true,
+		"student": true,
+		"teacher": true,
+		"parent":  true,
+		"school":  true,
+		"admin":   true,
 	}
 
 	if !allowed[role] {
@@ -119,7 +125,10 @@ func ListUsersByRole(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"role": role, "users": users})
+	c.JSON(http.StatusOK, gin.H{
+		"role":  role,
+		"users": users,
+	})
 }
 
 func SetUserStatus(c *gin.Context) {
@@ -163,6 +172,67 @@ func SetUserStatus(c *gin.Context) {
 	})
 }
 
+// SetUserRole allows an admin to change another user's role.
+func SetUserRole(c *gin.Context) {
+	userID := c.Param("id")
+
+	if _, err := uuid.Parse(userID); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+		return
+	}
+
+	if userID == c.GetString("user_id") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "You cannot change your own role"})
+		return
+	}
+
+	var input struct {
+		Role string `json:"role"`
+	}
+
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+
+	role := strings.ToLower(strings.TrimSpace(input.Role))
+
+	allowed := map[string]bool{
+		"student": true,
+		"teacher": true,
+		"parent":  true,
+		"school":  true,
+		"admin":   true,
+	}
+
+	if !allowed[role] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid role"})
+		return
+	}
+
+	result := config.DB.Model(&models.Profile{}).
+		Where("id = ?", userID).
+		Updates(map[string]interface{}{
+			"role":       role,
+			"updated_at": time.Now(),
+		})
+
+	if result.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not update user role"})
+		return
+	}
+
+	if result.RowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "User role updated",
+		"role":    role,
+	})
+}
+
 func pagination(c *gin.Context) (int, int) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
@@ -179,5 +249,3 @@ func pagination(c *gin.Context) (int, int) {
 
 	return limit, (page - 1) * limit
 }
-
-var _ = gorm.ErrRecordNotFound
