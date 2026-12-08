@@ -14,21 +14,15 @@ import (
 // GET /api/v1/courses
 func ListCourses(c *gin.Context) {
 	if config.DB == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status": "error",
-			"error":  "Database connection is unavailable",
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database connection is unavailable"})
 		return
 	}
 
-	courses := make([]models.Course, 0)
+	var courses []models.Course
 
 	result := config.DB.WithContext(c.Request.Context()).Find(&courses)
 	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status": "error",
-			"error":  result.Error.Error(),
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Unable to retrieve courses"})
 		return
 	}
 
@@ -41,24 +35,29 @@ func ListCourses(c *gin.Context) {
 // POST /api/v1/courses
 func CreateCourse(c *gin.Context) {
 	if config.DB == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status": "error",
-			"error":  "Database connection is unavailable",
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database connection is unavailable"})
+		return
+	}
+
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
+	instructorID, ok := userID.(string)
+	if !ok || uuid.Validate(instructorID) != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid authenticated user"})
 		return
 	}
 
 	var req struct {
-		Title        string `json:"title" binding:"required"`
-		Description  string `json:"description"`
-		InstructorID string `json:"instructor_id" binding:"required"`
+		Title       string `json:"title" binding:"required"`
+		Description string `json:"description"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"status": "error",
-			"error":  err.Error(),
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -66,17 +65,13 @@ func CreateCourse(c *gin.Context) {
 		ID:           uuid.New().String(),
 		Title:        req.Title,
 		Description:  req.Description,
-		InstructorID: req.InstructorID,
+		InstructorID: instructorID,
 		CreatedAt:    time.Now(),
 	}
 
 	result := config.DB.WithContext(c.Request.Context()).Create(&course)
-
 	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status": "error",
-			"error":  result.Error.Error(),
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Unable to create course"})
 		return
 	}
 
