@@ -1,10 +1,14 @@
-import 'dart:io';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:path_provider/path_provider.dart';
-import 'package:open_file/open_file.dart';
-import 'package:flutter/material.dart';
 
-// NEW: soft card shadow used across the restyled screens
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:excel/excel.dart' as xls;
+import 'package:flutter/material.dart';
+import 'package:open_file/open_file.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+// Soft card shadow used across the screen.
 final List<BoxShadow> _softShadow = [
   BoxShadow(
     color: const Color(0xFF0B2F63).withValues(alpha: 0.06),
@@ -12,60 +16,150 @@ final List<BoxShadow> _softShadow = [
     offset: const Offset(0, 6),
   ),
 ];
+
+// Generate PDF, Excel or CSV report.
 Future<void> generateAndOpenTeacherPdf(
-    BuildContext context, String format, String range) async {
-  final pdf = pw.Document();
+  BuildContext context,
+  String format,
+  String range,
+) async {
+  try {
+    final directory = await getApplicationDocumentsDirectory();
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
 
-  pdf.addPage(
-    pw.Page(
-      build: (context) {
-        return pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text(
-              "Class 10-A Report",
-              style: pw.TextStyle(
-                fontSize: 22,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
-            pw.SizedBox(height: 4),
-            pw.Text("Range: $range"),
-            pw.SizedBox(height: 16),
+    // Sample report data. Live database integration can be added later.
+    final rows = <List<String>>[
+      ['Class 10-A Report'],
+      ['Range', range],
+      [],
+      ['Class Summary'],
+      ['Students', '42'],
+      ['Average Score', '84%'],
+      ['Critical Gaps', '1 topic flagged'],
+      [],
+      ['Students Needing Attention'],
+      ['Student Name', 'Topic', 'Score'],
+      ['Arjun Mehta', 'Quadratic Equations', '42%'],
+      ['Sana Khan', 'Organic Chemistry', '55%'],
+      ['Rohan Das', 'World War II', '38%'],
+    ];
 
-            pw.Text("Class Summary",
-                style: pw.TextStyle(
-                    fontSize: 16, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 8),
-            pw.Text("Students: 42"),
-            pw.Text("Avg. Score: 84%"),
-            pw.Text("Critical Gaps: 1 topic flagged"),
-            pw.SizedBox(height: 16),
+    late String filePath;
 
-            pw.Text("Students Needing Attention",
-                style: pw.TextStyle(
-                    fontSize: 16, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 8),
-            pw.Text("Arjun Mehta - Quadratic Equations - 42%"),
-            pw.Text("Sana Khan - Organic Chemistry - 55%"),
-            pw.Text("Rohan Das - World War II - 38%"),
-          ],
+    if (format == 'PDF') {
+      final pdf = pw.Document();
+
+      pdf.addPage(
+        pw.Page(
+          build: (pw.Context pdfContext) {
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  'Class 10-A Report',
+                  style: pw.TextStyle(
+                    fontSize: 22,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text('Range: $range'),
+                pw.SizedBox(height: 16),
+                pw.Text(
+                  'Class Summary',
+                  style: pw.TextStyle(
+                    fontSize: 16,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 8),
+                pw.Text('Students: 42'),
+                pw.Text('Avg. Score: 84%'),
+                pw.Text('Critical Gaps: 1 topic flagged'),
+                pw.SizedBox(height: 16),
+                pw.Text(
+                  'Students Needing Attention',
+                  style: pw.TextStyle(
+                    fontSize: 16,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 8),
+                pw.Text(
+                  'Arjun Mehta - Quadratic Equations - 42%',
+                ),
+                pw.Text(
+                  'Sana Khan - Organic Chemistry - 55%',
+                ),
+                pw.Text(
+                  'Rohan Das - World War II - 38%',
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      filePath = '${directory.path}/teacher_report_$timestamp.pdf';
+
+      await File(filePath).writeAsBytes(await pdf.save());
+    } else if (format == 'CSV') {
+      String escapeCsv(String value) {
+        return '"${value.replaceAll('"', '""')}"';
+      }
+
+      final csvContent = '\uFEFF${rows.map((row) {
+        return row.map(escapeCsv).join(',');
+      }).join('\r\n')}';
+
+      filePath = '${directory.path}/teacher_report_$timestamp.csv';
+
+      await File(filePath).writeAsString(
+        csvContent,
+        encoding: utf8,
+      );
+    } else if (format == 'Excel') {
+      final workbook = xls.Excel.createExcel();
+      final sheet = workbook['Teacher Report'];
+
+      for (final row in rows) {
+        sheet.appendRow(
+          row.map((value) => xls.TextCellValue(value)).toList(),
         );
-      },
-    ),
-  );
+      }
 
-  final directory = await getApplicationDocumentsDirectory();
-  final filePath = "${directory.path}/class_10a_report.pdf";
-  final file = File(filePath);
-  await file.writeAsBytes(await pdf.save());
+      final bytes = workbook.save();
 
-  await OpenFile.open(filePath);
+      if (bytes == null) {
+        throw Exception('Excel file generation failed');
+      }
 
-  if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Report saved and opened")),
-    );
+      filePath = '${directory.path}/teacher_report_$timestamp.xlsx';
+
+      await File(filePath).writeAsBytes(bytes);
+    } else {
+      throw Exception('Unsupported report format: $format');
+    }
+
+    final result = await OpenFile.open(filePath);
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '$format report generated successfully. ${result.message}',
+          ),
+        ),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Report generation failed: $e'),
+        ),
+      );
+    }
   }
 }
 
@@ -90,14 +184,13 @@ class _GenerateReportState extends State<GenerateReport> {
       body: SafeArea(
         child: Column(
           children: [
-
             //================ HEADER =================
 
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
               decoration: BoxDecoration(
-                color: Colors.white, // CHANGED: yellow -> white
+                color: Colors.white,
                 borderRadius: const BorderRadius.only(
                   bottomLeft: Radius.circular(28),
                   bottomRight: Radius.circular(28),
@@ -114,8 +207,11 @@ class _GenerateReportState extends State<GenerateReport> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(21),
-                        border: Border.all(color: const Color(0xFFE6E2F7), width: 1.2), // CHANGED
-        boxShadow: _softShadow,
+                        border: Border.all(
+                          color: const Color(0xFFE6E2F7),
+                          width: 1.2,
+                        ),
+                        boxShadow: _softShadow,
                       ),
                       child: const Icon(
                         Icons.arrow_back,
@@ -146,7 +242,6 @@ class _GenerateReportState extends State<GenerateReport> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-
                       //================ REPORT PREVIEW SUMMARY =================
 
                       Container(
@@ -155,16 +250,22 @@ class _GenerateReportState extends State<GenerateReport> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFFE6E2F7), width: 1.2), // CHANGED
-        boxShadow: _softShadow,
+                          border: Border.all(
+                            color: const Color(0xFFE6E2F7),
+                            width: 1.2,
+                          ),
+                          boxShadow: _softShadow,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: const [
-                                Icon(Icons.description_outlined,
-                                    color: Color(0xFF0B2F63), size: 20),
+                                Icon(
+                                  Icons.description_outlined,
+                                  color: Color(0xFF0B2F63),
+                                  size: 20,
+                                ),
                                 SizedBox(width: 8),
                                 Text(
                                   "Report Summary",
@@ -177,14 +278,25 @@ class _GenerateReportState extends State<GenerateReport> {
                               ],
                             ),
                             const SizedBox(height: 16),
-                            _SummaryRow(label: "Class", value: "10-A • Science"),
-                            const SizedBox(height: 10),
-                            _SummaryRow(label: "Students", value: "42"),
-                            const SizedBox(height: 10),
-                            _SummaryRow(label: "Avg. Score", value: "84%"),
+                            _SummaryRow(
+                              label: "Class",
+                              value: "10-A • Science",
+                            ),
                             const SizedBox(height: 10),
                             _SummaryRow(
-                                label: "Critical Gaps", value: "1 topic flagged"),
+                              label: "Students",
+                              value: "42",
+                            ),
+                            const SizedBox(height: 10),
+                            _SummaryRow(
+                              label: "Avg. Score",
+                              value: "84%",
+                            ),
+                            const SizedBox(height: 10),
+                            _SummaryRow(
+                              label: "Critical Gaps",
+                              value: "1 topic flagged",
+                            ),
                           ],
                         ),
                       ),
@@ -209,6 +321,7 @@ class _GenerateReportState extends State<GenerateReport> {
                         runSpacing: 10,
                         children: ranges.map((r) {
                           final bool isActive = r == selectedRange;
+
                           return GestureDetector(
                             onTap: () {
                               setState(() {
@@ -225,8 +338,11 @@ class _GenerateReportState extends State<GenerateReport> {
                                     ? const Color(0xFFF12C68)
                                     : Colors.white,
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFE6E2F7), width: 1.2), // CHANGED
-        boxShadow: _softShadow,
+                                border: Border.all(
+                                  color: const Color(0xFFE6E2F7),
+                                  width: 1.2,
+                                ),
+                                boxShadow: _softShadow,
                               ),
                               child: Text(
                                 r,
@@ -261,6 +377,7 @@ class _GenerateReportState extends State<GenerateReport> {
                       Row(
                         children: formats.map((f) {
                           final bool isActive = f == selectedFormat;
+
                           return Expanded(
                             child: Padding(
                               padding: const EdgeInsets.only(right: 10),
@@ -280,8 +397,11 @@ class _GenerateReportState extends State<GenerateReport> {
                                         ? const Color(0xFF4F46E5)
                                         : Colors.white,
                                     borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: const Color(0xFFE6E2F7), width: 1.2), // CHANGED
-        boxShadow: _softShadow,
+                                    border: Border.all(
+                                      color: const Color(0xFFE6E2F7),
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: _softShadow,
                                   ),
                                   child: Text(
                                     f,
@@ -301,7 +421,6 @@ class _GenerateReportState extends State<GenerateReport> {
                       ),
 
                       const SizedBox(height: 20),
-
                     ],
                   ),
                 ),
@@ -315,23 +434,33 @@ class _GenerateReportState extends State<GenerateReport> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 border: Border(
-                  top: BorderSide(color: Colors.grey.shade300, width: 1),
+                  top: BorderSide(
+                    color: Colors.grey.shade300,
+                    width: 1,
+                  ),
                 ),
               ),
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: () {generateAndOpenTeacherPdf(context, selectedFormat, selectedRange);
-
+                  onPressed: () {
+                    generateAndOpenTeacherPdf(
+                      context,
+                      selectedFormat,
+                      selectedRange,
+                    );
                   },
-                  icon: const Icon(Icons.download, color: Colors.white),
+                  icon: const Icon(
+                    Icons.download,
+                    color: Colors.white,
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFF12C68),
                     foregroundColor: Colors.white,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30), // CHANGED
+                      borderRadius: BorderRadius.circular(30),
                     ),
                   ),
                   label: const Text(
@@ -344,7 +473,6 @@ class _GenerateReportState extends State<GenerateReport> {
                 ),
               ),
             ),
-
           ],
         ),
       ),
@@ -356,7 +484,10 @@ class _SummaryRow extends StatelessWidget {
   final String label;
   final String value;
 
-  const _SummaryRow({required this.label, required this.value});
+  const _SummaryRow({
+    required this.label,
+    required this.value,
+  });
 
   @override
   Widget build(BuildContext context) {

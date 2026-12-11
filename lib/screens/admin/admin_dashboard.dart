@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -11,8 +12,9 @@ import 'tenant_client_hub.dart';
 import 'infra_compiler.dart';
 import 'cms_bank.dart';
 import 'portal_code_generator.dart';
+import 'management_approval_screen.dart';
 
-// NEW: soft card shadow used across the restyled screens
+// Soft card shadow used across the dashboard.
 final List<BoxShadow> _softShadow = [
   BoxShadow(
     color: const Color(0xFF0B2F63).withValues(alpha: 0.06),
@@ -50,8 +52,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
   // ============================================================
   // FETCH REAL STATS FROM SUPABASE PROFILES TABLE
   // ============================================================
+
   Future<void> _fetchLiveStats() async {
-    setState(() => isLoadingStats = true);
+    if (mounted) {
+      setState(() => isLoadingStats = true);
+    }
+
     try {
       final studentsRes = await _supabase
           .from('profiles')
@@ -77,7 +83,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
         });
       }
     } catch (e) {
-      // Fallback if network delay occurs
       if (mounted) {
         setState(() => isLoadingStats = false);
       }
@@ -91,63 +96,91 @@ class _AdminDashboardState extends State<AdminDashboard> {
   void _openManageSchools(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const ManageSchools()),
+      MaterialPageRoute(
+        builder: (context) => const ManageSchools(),
+      ),
     );
   }
 
   void _openManageTeachers(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const ManageTeachers()),
+      MaterialPageRoute(
+        builder: (context) => const ManageTeachers(),
+      ),
+    );
+  }
+
+  // NEW: MANAGEMENT CONTENT APPROVAL
+  void _openManagementApproval(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const ManagementApprovalScreen(),
+      ),
     );
   }
 
   void _openManageStudents(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const ManageStudents()),
+      MaterialPageRoute(
+        builder: (context) => const ManageStudents(),
+      ),
     );
   }
 
   void _openSystemReports(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const SystemReports()),
+      MaterialPageRoute(
+        builder: (context) => const SystemReports(),
+      ),
     );
   }
 
   void _openPlatformSettings(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const PlatformSettings()),
+      MaterialPageRoute(
+        builder: (context) => const PlatformSettings(),
+      ),
     );
   }
 
   void _openGlobalAnalytics(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const GlobalAnalyticsScreen()),
+      MaterialPageRoute(
+        builder: (context) => const GlobalAnalyticsScreen(),
+      ),
     );
   }
 
   void _openTenantClientHub(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const TenantClientHubScreen()),
+      MaterialPageRoute(
+        builder: (context) => const TenantClientHubScreen(),
+      ),
     );
   }
 
   void _openInfraCompiler(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const InfraCompilerScreen()),
+      MaterialPageRoute(
+        builder: (context) => const InfraCompilerScreen(),
+      ),
     );
   }
 
   void _openCmsBank(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const CmsBankScreen()),
+      MaterialPageRoute(
+        builder: (context) => const CmsBankScreen(),
+      ),
     );
   }
 
@@ -161,10 +194,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   // ============================================================
-  // BUILD
+  // LOGOUT
   // ============================================================
 
-  // Asks for confirmation, signs out of Supabase, then returns to the login screen.
   Future<void> _confirmLogout(BuildContext context) async {
     final bool? shouldLogout = await showDialog<bool>(
       context: context,
@@ -175,13 +207,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
         title: const Text(
           'Log out?',
-          style: TextStyle(color: navy, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: navy,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         content: const Text('Are you sure you want to log out?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel', style: TextStyle(color: navy)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: navy),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
@@ -199,11 +237,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
     if (shouldLogout == true && context.mounted) {
       await Supabase.instance.client.auth.signOut();
+
       if (!context.mounted) return;
 
-      Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        '/login',
+        (route) => false,
+      );
     }
   }
+
+  // ============================================================
+  // BUILD
+  // ============================================================
 
   @override
   Widget build(BuildContext context) {
@@ -221,7 +267,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
                 decoration: BoxDecoration(
-                  color: Colors.white, // CHANGED: navy -> white
+                  color: Colors.white,
                   borderRadius: const BorderRadius.only(
                     bottomLeft: Radius.circular(28),
                     bottomRight: Radius.circular(28),
@@ -231,8 +277,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // ---------------- HEADER ROW ----------------
-
                     Row(
                       children: [
                         Container(
@@ -274,7 +318,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           ),
                         ),
 
-                        // Refresh Stats Button
                         IconButton(
                           onPressed: _fetchLiveStats,
                           tooltip: 'Refresh live stats',
@@ -284,7 +327,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           ),
                         ),
 
-                        // Logout Button
                         IconButton(
                           onPressed: () => _confirmLogout(context),
                           tooltip: 'Log out',
@@ -298,7 +340,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 22),
 
-                    // ---------------- LIVE STAT CARDS ----------------
+                    // LIVE STAT CARDS
 
                     Row(
                       children: [
@@ -358,6 +400,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     const SizedBox(height: 14),
 
                     // 1. MANAGE SCHOOLS
+
                     _AdminModuleTile(
                       icon: Icons.business_rounded,
                       color: const Color(0xFF58C7F3),
@@ -369,6 +412,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     const SizedBox(height: 14),
 
                     // 2. MANAGE TEACHERS
+
                     _AdminModuleTile(
                       icon: Icons.psychology_rounded,
                       color: const Color(0xFFF12C68),
@@ -379,7 +423,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 3. MANAGE STUDENTS
+                    // 3. MANAGEMENT APPROVAL
+
+                    _AdminModuleTile(
+                      icon: Icons.fact_check_rounded,
+                      color: const Color(0xFF7E57C2),
+                      title: "Management Approval",
+                      subtitle:
+                          "Review and finalise teacher-uploaded content",
+                      onTap: () => _openManagementApproval(context),
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // 4. MANAGE STUDENTS
+
                     _AdminModuleTile(
                       icon: Icons.groups_rounded,
                       color: const Color(0xFF57B97A),
@@ -390,7 +448,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 4. SYSTEM REPORTS
+                    // 5. SYSTEM REPORTS
+
                     _AdminModuleTile(
                       icon: Icons.bar_chart_rounded,
                       color: const Color(0xFFF7C948),
@@ -401,7 +460,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 5. PLATFORM SETTINGS
+                    // 6. PLATFORM SETTINGS
+
                     _AdminModuleTile(
                       icon: Icons.settings_rounded,
                       color: const Color(0xFF9BE3A6),
@@ -412,7 +472,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 6. GLOBAL ANALYTICS
+                    // 7. GLOBAL ANALYTICS
+
                     _AdminModuleTile(
                       icon: Icons.analytics_rounded,
                       color: const Color(0xFF7E57C2),
@@ -423,7 +484,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 7. TENANT CLIENT HUB
+                    // 8. TENANT CLIENT HUB
+
                     _AdminModuleTile(
                       icon: Icons.hub_rounded,
                       color: const Color(0xFF26A69A),
@@ -434,7 +496,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 8. INFRA COMPILER
+                    // 9. INFRA COMPILER
+
                     _AdminModuleTile(
                       icon: Icons.build_circle_rounded,
                       color: const Color(0xFF5C6BC0),
@@ -445,7 +508,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 9. CMS BANK
+                    // 10. CMS BANK
+
                     _AdminModuleTile(
                       icon: Icons.account_balance_rounded,
                       color: const Color(0xFFEC407A),
@@ -456,7 +520,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                     const SizedBox(height: 14),
 
-                    // 10. PORTAL CODE GENERATOR
+                    // 11. PORTAL CODE GENERATOR
+
                     _AdminModuleTile(
                       icon: Icons.code_rounded,
                       color: const Color(0xFF42A5F5),
@@ -495,19 +560,25 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      padding: const EdgeInsets.symmetric(
+        vertical: 14,
+        horizontal: 8,
+      ),
       decoration: BoxDecoration(
         color: const Color(0xFFF6F5FD),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE6E2F7), width: 1.2),
+        border: Border.all(
+          color: const Color(0xFFE6E2F7),
+          width: 1.2,
+        ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             value,
-            style: TextStyle(
-              color: const Color(0xFF0B2F63),
+            style: const TextStyle(
+              color: Color(0xFF0B2F63),
               fontSize: 18,
               fontWeight: FontWeight.w800,
             ),
@@ -559,8 +630,11 @@ class _AdminModuleTile extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFE6E2F7), width: 1.2), // CHANGED
-        boxShadow: _softShadow,
+          border: Border.all(
+            color: const Color(0xFFE6E2F7),
+            width: 1.2,
+          ),
+          boxShadow: _softShadow,
         ),
         child: Row(
           children: [
@@ -572,7 +646,11 @@ class _AdminModuleTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
               ),
               alignment: Alignment.center,
-              child: Icon(icon, color: Colors.white, size: 24),
+              child: Icon(
+                icon,
+                color: Colors.white,
+                size: 24,
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -598,7 +676,10 @@ class _AdminModuleTile extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, color: navy),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: navy,
+            ),
           ],
         ),
       ),
