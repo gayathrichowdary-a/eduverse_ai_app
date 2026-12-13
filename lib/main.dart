@@ -1,6 +1,8 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'localization/app_strings.dart';
 import 'screens/welcome_screen.dart';
 import 'features/auth/data/local_auth_repository.dart';
@@ -11,7 +13,6 @@ import 'state/locale_controller.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Supabase with your project credentials
   await Supabase.initialize(
     url: 'https://vhinpqngeownrpjnsuay.supabase.co',
     anonKey: 'sb_publishable_BDYE5Y74y2J_2FhJkEykEw_YnKto2fR',
@@ -41,10 +42,21 @@ class _EduVerseAppState extends State<EduVerseApp> {
   @override
   void initState() {
     super.initState();
+
     localeController = widget.localeController ?? LocaleController();
+
     authService = widget.authService ??
         AuthService(repository: LocalAuthRepository());
+
     localeController.addListener(_onLocaleChanged);
+
+    // TEMPORARY: Print the current login token.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final token =
+          Supabase.instance.client.auth.currentSession?.accessToken;
+
+      debugPrint('TEMP TOKEN: $token');
+    });
   }
 
   @override
@@ -77,7 +89,6 @@ class _EduVerseAppState extends State<EduVerseApp> {
         localeController: localeController,
         authService: authService,
       ),
-      // Logout from any dashboard opens this screen.
       routes: {
         '/login': (context) => LoginScreen(
               localeController: localeController,

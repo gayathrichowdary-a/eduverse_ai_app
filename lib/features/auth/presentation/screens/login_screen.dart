@@ -150,11 +150,16 @@ class _LoginScreenState extends State<LoginScreen> {
         emailInput = '$emailInput@eduverse.ai';
       }
 
-      // Send 6-digit OTP code to the email
-      await Supabase.instance.client.auth.signInWithOtp(
-        email: emailInput,
-        shouldCreateUser: true,
-      );
+      // Capture the selected role before sending OTP.
+final selectedRole = _role;
+final selectedRoleKey = selectedRole.key;
+
+debugPrint('LOGIN ROLE SELECTED: $selectedRoleKey');
+
+await Supabase.instance.client.auth.signInWithOtp(
+  email: emailInput,
+  shouldCreateUser: true,
+);
 
       if (!mounted) return;
 

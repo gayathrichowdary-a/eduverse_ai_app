@@ -1,6 +1,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
+import 'package:http/http.dart' as http;
+
 import '../../../../state/locale_controller.dart';
 import '../../domain/auth_models.dart';
 import 'auth_success_screen.dart';
@@ -20,7 +22,8 @@ class OtpVerificationScreen extends StatefulWidget {
   });
 
   @override
-  State<OtpVerificationScreen> createState() => _OtpVerificationScreenState();
+  State<OtpVerificationScreen> createState() =>
+      _OtpVerificationScreenState();
 }
 
 class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
@@ -31,6 +34,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   final List<TextEditingController> otpControllers =
       List.generate(6, (_) => TextEditingController());
+
   final List<FocusNode> otpFocusNodes =
       List.generate(6, (_) => FocusNode());
 
@@ -44,14 +48,25 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     for (final controller in otpControllers) {
       controller.dispose();
     }
+
     for (final node in otpFocusNodes) {
       node.dispose();
     }
+
     super.dispose();
   }
 
   UserRole _resolveRole(String roleStr) {
-    switch (roleStr.toLowerCase()) {
+    final normalizedRole = roleStr
+        .trim()
+        .toLowerCase()
+        .replaceAll(' ', '')
+        .replaceAll('_', '')
+        .replaceAll('-', '');
+
+    switch (normalizedRole) {
+      case 'student':
+        return UserRole.student;
       case 'parent':
         return UserRole.parent;
       case 'teacher':
@@ -61,16 +76,23 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       case 'admin':
         return UserRole.admin;
       default:
-        return UserRole.student;
+        throw FormatException(
+          'Invalid user role received: "$roleStr". '
+          'Please select your role again.',
+        );
     }
   }
 
   Future<void> _verifyOtp() async {
+    if (isVerifying) return;
+
     final otp = otpControllers.map((c) => c.text.trim()).join();
 
     if (otp.length != 6) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter all 6 digits')),
+        const SnackBar(
+          content: Text('Please enter all 6 digits'),
+        ),
       );
       return;
     }
@@ -78,55 +100,131 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     setState(() => isVerifying = true);
 
     try {
-      final AuthResponse response = await _supabase.auth.verifyOTP(
+      // Get role from LoginScreen and profile data.
+      final screenRole = widget.role.trim();
+      final profileRole =
+          (widget.profileData['role'] ?? '').toString().trim();
+
+      // Both values should normally match.
+      if (screenRole.isNotEmpty &&
+          profileRole.isNotEmpty &&
+          _resolveRole(screenRole) != _resolveRole(profileRole)) {
+        throw FormatException(
+          'Role mismatch: Login selected $screenRole '
+          'but profile contains $profileRole.',
+        );
+      }
+
+      final roleToUse =
+          screenRole.isNotEmpty ? screenRole : profileRole;
+
+      final UserRole resolvedRole = _resolveRole(roleToUse);
+
+      debugPrint('========== EDUVERSE OTP DEBUG ==========');
+      debugPrint('LOGIN SCREEN ROLE: $screenRole');
+      debugPrint('PROFILE DATA ROLE: $profileRole');
+      debugPrint('FINAL ROLE: ${resolvedRole.key}');
+
+      // Verify OTP.
+      final AuthResponse response =
+          await _supabase.auth.verifyOTP(
         email: widget.email,
         token: otp,
         type: OtpType.email,
       );
 
-      final User? user = response.user ?? _supabase.auth.currentUser;
+      final User? user =
+          response.user ?? _supabase.auth.currentUser;
+
       if (user == null) {
-        throw const AuthException('Verification failed. Invalid OTP code.');
+        throw const AuthException(
+          'Verification failed. Invalid OTP code.',
+        );
       }
 
-      // TEMPORARY: Get Supabase access token for local API testing
-      final accessToken = response.session?.accessToken ??
-          _supabase.auth.currentSession?.accessToken;
+      // Save the role in Supabase user metadata.
+      try {
+        await _supabase.auth.updateUser(
+          UserAttributes(
+            data: {'role': resolvedRole.key},
+          ),
+        );
 
-      if (accessToken == null) {
-        throw const AuthException('Access token not found.');
+        debugPrint(
+          'USER METADATA ROLE SAVED: ${resolvedRole.key}',
+        );
+      } catch (e) {
+        debugPrint('USER METADATA UPDATE ERROR: $e');
       }
 
-      debugPrint('SUPABASE ACCESS TOKEN: $accessToken');
-
-      // Upsert profile in Supabase
+      // Save the role in the profiles table.
       try {
         await _supabase.from('profiles').upsert({
           'id': user.id,
           'email': widget.email,
-          'role': widget.role,
+          'role': resolvedRole.key,
         });
+
+        debugPrint(
+          'DATABASE PROFILE ROLE SAVED: ${resolvedRole.key}',
+        );
       } catch (e) {
-        debugPrint('Profile update note: $e');
+        debugPrint('PROFILE DATABASE ERROR: $e');
+      }
+
+      // Get the current access token for the Go API request.
+      final accessToken =
+          _supabase.auth.currentSession?.accessToken;
+
+      if (accessToken == null || accessToken.isEmpty) {
+        throw const AuthException(
+          'Access token not found. Please sign in again.',
+        );
+      }
+
+      // Check Go backend API.
+      try {
+        final apiResponse = await http.get(
+          Uri.parse(
+            'http://192.168.1.121:8080/api/v1/users/me',
+          ),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json',
+          },
+        );
+
+        debugPrint('GO API STATUS: ${apiResponse.statusCode}');
+        debugPrint('GO API RESPONSE: ${apiResponse.body}');
+      } catch (e) {
+        debugPrint('GO API CONNECTION ERROR: $e');
       }
 
       if (!mounted) return;
 
-      final displayName = user.email?.split('@').first ?? 'User';
+      final displayName =
+          user.email?.split('@').first ?? 'User';
 
       final authProfile = AuthProfile(
         displayName: displayName,
         identifier: widget.email,
       );
 
+      // Create authenticated user with the resolved role.
       final authUser = AuthUser(
         id: user.id,
         name: displayName,
         identifier: widget.email,
-        role: _resolveRole(widget.role),
+        role: resolvedRole,
         profile: authProfile,
       );
 
+      debugPrint(
+        'FINAL NAVIGATION ROLE: ${authUser.role.key}',
+      );
+      debugPrint('========================================');
+
+      // Navigate to role-based success screen.
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(
@@ -139,24 +237,49 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       );
     } on AuthException catch (e) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: Colors.redAccent,
+        ),
       );
+
       _clearOtp();
-    } catch (e) {
-      debugPrint('OTP verify error: $e');
+    } on FormatException catch (e) {
+      debugPrint('ROLE VALIDATION ERROR: $e');
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Verification error: $e'), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: Colors.redAccent,
+        ),
       );
+    } catch (e) {
+      debugPrint('OTP VERIFICATION ERROR: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Verification error: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+
       _clearOtp();
     } finally {
-      if (mounted) setState(() => isVerifying = false);
+      if (mounted) {
+        setState(() => isVerifying = false);
+      }
     }
   }
 
   Future<void> _resendOtp() async {
     if (isResending) return;
+
     setState(() => isResending = true);
 
     try {
@@ -164,21 +287,32 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         email: widget.email,
         shouldCreateUser: false,
       );
+
       if (!mounted) return;
+
       _clearOtp();
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('A new 6-digit OTP has been sent to your email.'),
+          content: Text(
+            'A new 6-digit OTP has been sent to your email.',
+          ),
           backgroundColor: green,
         ),
       );
     } catch (e) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not resend OTP: $e'), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text('Could not resend OTP: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
     } finally {
-      if (mounted) setState(() => isResending = false);
+      if (mounted) {
+        setState(() => isResending = false);
+      }
     }
   }
 
@@ -186,6 +320,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     for (final controller in otpControllers) {
       controller.clear();
     }
+
     if (otpFocusNodes.isNotEmpty) {
       FocusScope.of(context).requestFocus(otpFocusNodes[0]);
     }
@@ -193,12 +328,19 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   void _onOtpChanged(String value, int index) {
     if (value.isNotEmpty && index < 5) {
-      FocusScope.of(context).requestFocus(otpFocusNodes[index + 1]);
+      FocusScope.of(context).requestFocus(
+        otpFocusNodes[index + 1],
+      );
     }
+
     if (value.isEmpty && index > 0) {
-      FocusScope.of(context).requestFocus(otpFocusNodes[index - 1]);
+      FocusScope.of(context).requestFocus(
+        otpFocusNodes[index - 1],
+      );
     }
+
     final otp = otpControllers.map((c) => c.text).join();
+
     if (otp.length == 6 && !isVerifying) {
       _verifyOtp();
     }
@@ -217,7 +359,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                 alignment: Alignment.centerLeft,
                 child: IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back, color: navy, size: 28),
+                  icon: const Icon(
+                    Icons.arrow_back,
+                    color: navy,
+                    size: 28,
+                  ),
                 ),
               ),
             ),
@@ -225,7 +371,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 28,
+                  ),
                   child: Column(
                     children: [
                       const SizedBox(height: 30),
@@ -236,26 +384,40 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                           color: green,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.mark_email_read_outlined, color: Colors.white, size: 60),
+                        child: const Icon(
+                          Icons.mark_email_read_outlined,
+                          color: Colors.white,
+                          size: 60,
+                        ),
                       ),
                       const SizedBox(height: 30),
                       const Text(
                         'Verify Your Account',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: navy, fontSize: 28, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          color: navy,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       const SizedBox(height: 14),
                       Text(
                         'Enter the 6-digit code sent to\n${widget.email}',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: subtitleBlue, fontSize: 16, height: 1.4),
+                        style: const TextStyle(
+                          color: subtitleBlue,
+                          fontSize: 16,
+                          height: 1.4,
+                        ),
                       ),
                       const SizedBox(height: 36),
                       Row(
                         children: List.generate(6, (index) {
                           return Expanded(
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 3),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                              ),
                               child: SizedBox(
                                 height: 56,
                                 child: TextField(
@@ -264,20 +426,32 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                   keyboardType: TextInputType.number,
                                   textAlign: TextAlign.center,
                                   maxLength: 1,
-                                  style: const TextStyle(color: navy, fontSize: 22, fontWeight: FontWeight.bold),
-                                  onChanged: (value) => _onOtpChanged(value, index),
+                                  style: const TextStyle(
+                                    color: navy,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  onChanged: (value) =>
+                                      _onOtpChanged(value, index),
                                   decoration: InputDecoration(
                                     counterText: '',
                                     filled: true,
                                     fillColor: const Color(0xFFF8FAFB),
                                     contentPadding: EdgeInsets.zero,
                                     enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(color: Color(0xFFE9EDF0)),
+                                      borderRadius:
+                                          BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: Color(0xFFE9EDF0),
+                                      ),
                                     ),
                                     focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(color: brandRed, width: 2),
+                                      borderRadius:
+                                          BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: brandRed,
+                                        width: 2,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -291,21 +465,31 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                         width: double.infinity,
                         height: 56,
                         child: ElevatedButton(
-                          onPressed: isVerifying ? null : _verifyOtp,
+                          onPressed:
+                              isVerifying ? null : _verifyOtp,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: brandRed,
                             elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(30),
+                            ),
                           ),
                           child: isVerifying
                               ? const SizedBox(
                                   width: 24,
                                   height: 24,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2.5,
+                                  ),
                                 )
                               : const Text(
                                   'Verify',
-                                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                         ),
                       ),
@@ -316,22 +500,33 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                           const Flexible(
                             child: Text(
                               "Didn't receive the code?",
-                              style: TextStyle(color: subtitleBlue, fontSize: 15),
+                              style: TextStyle(
+                                color: subtitleBlue,
+                                fontSize: 15,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           const SizedBox(width: 8),
                           TextButton(
-                            onPressed: isResending ? null : _resendOtp,
+                            onPressed:
+                                isResending ? null : _resendOtp,
                             child: isResending
                                 ? const SizedBox(
                                     width: 18,
                                     height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: brandRed),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: brandRed,
+                                    ),
                                   )
                                 : const Text(
                                     'Resend OTP',
-                                    style: TextStyle(color: brandRed, fontSize: 15, fontWeight: FontWeight.w600),
+                                    style: TextStyle(
+                                      color: brandRed,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                           ),
                         ],
@@ -346,7 +541,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
               padding: EdgeInsets.only(bottom: 20),
               child: Text(
                 'Secure verification powered by EduVerse AI',
-                style: TextStyle(color: navy, fontSize: 14, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: navy,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
